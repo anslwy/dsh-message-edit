@@ -8,12 +8,13 @@
 import { useEffect } from 'react'
 import type { EditableMessageBlock } from '../shared.ts'
 import type { MessageEditFace } from './controller.ts'
+import { getMessages } from './messages.ts'
 import styles from './InlineMessageEdit.module.css'
 
-const BLOCK_TITLE: Record<EditableMessageBlock['kind'], string> = {
-  user: 'Edit user message',
-  'assistant.reasoning': 'Edit assistant reasoning',
-  'assistant.response': 'Edit assistant response',
+const BLOCK_TITLE: Record<EditableMessageBlock['kind'], keyof ReturnType<typeof getMessages>['blockTitle']> = {
+  user: 'user',
+  'assistant.reasoning': 'assistantReasoning',
+  'assistant.response': 'assistantResponse',
 }
 
 const STYLE = {
@@ -48,7 +49,8 @@ function svgIcon(path: string): SVGSVGElement {
 }
 
 function blockTitle(kind: EditableMessageBlock['kind']): string {
-  return BLOCK_TITLE[kind] ?? 'Edit message'
+  const messages = getMessages()
+  return messages.blockTitle[BLOCK_TITLE[kind]] ?? messages.blockTitle.fallback
 }
 
 type OverlayCleanup = () => void
@@ -59,6 +61,7 @@ function mountEditor(
   edit: MessageEditFace['edit'],
   close: () => void,
 ): OverlayCleanup {
+  const messages = getMessages()
   const overlay = document.createElement('div')
   overlay.className = STYLE.overlay
   const panel = document.createElement('div')
@@ -72,9 +75,9 @@ function mountEditor(
   const footer = document.createElement('div')
   footer.className = STYLE.footer
   const save = document.createElement('button')
-  save.textContent = 'Save'
+  save.textContent = messages.actions.save
   const cancel = document.createElement('button')
-  cancel.textContent = 'Cancel'
+  cancel.textContent = messages.actions.cancel
   footer.append(save, cancel)
   panel.append(title, input, footer)
   overlay.appendChild(panel)
@@ -117,13 +120,14 @@ function mountPicker(
   select: (block: EditableMessageBlock) => void,
   close: () => void,
 ): OverlayCleanup {
+  const messages = getMessages()
   const overlay = document.createElement('div')
   overlay.className = STYLE.overlay
   const panel = document.createElement('div')
   panel.className = STYLE.panel
   const title = document.createElement('div')
   title.className = STYLE.title
-  title.textContent = blocks.some(block => block.kind === 'user') ? 'Edit message' : 'Edit assistant message'
+  title.textContent = blocks.some(block => block.kind === 'user') ? messages.blockTitle.fallback : messages.blockTitle.assistantMessage
   const picker = document.createElement('div')
   picker.className = STYLE.picker
   const itemListeners: Array<{ item: HTMLButtonElement; listener: () => void }> = []
@@ -137,7 +141,7 @@ function mountPicker(
     picker.appendChild(item)
   }
   const cancel = document.createElement('button')
-  cancel.textContent = 'Cancel'
+  cancel.textContent = messages.actions.cancel
   cancel.className = STYLE.pickerItemActive
   const cancelPicker = (): void => { close() }
   cancel.addEventListener('click', cancelPicker)

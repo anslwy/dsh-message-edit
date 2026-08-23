@@ -11,6 +11,7 @@ import type {
   VersionSummary,
 } from '../shared.ts'
 import type { MessageEditFace } from './controller.ts'
+import { getMessages } from './messages.ts'
 import styles from './MessageEditTimelineView.module.css'
 
 type MessageEditTimelineViewProps = ConvViewProps & InjectFace<MessageEditFace>
@@ -25,16 +26,16 @@ interface EditingState {
   text: string
 }
 
-const BLOCK_LABEL: Record<EditableBlockKind, string> = {
-  user: 'User message',
-  'assistant.reasoning': 'Assistant reasoning',
-  'assistant.response': 'Assistant response',
+const BLOCK_LABEL: Record<EditableBlockKind, keyof ReturnType<typeof getMessages>['blockTitle']> = {
+  user: 'user',
+  'assistant.reasoning': 'assistantReasoning',
+  'assistant.response': 'assistantResponse',
 }
 
-const OPERATION_LABEL: Record<VersionOperation, string> = {
-  edit: 'Edit',
-  reroll: 'Regenerate',
-  retry: 'Retry',
+const OPERATION_LABEL: Record<VersionOperation, keyof ReturnType<typeof getMessages>['actions']> = {
+  edit: 'edit',
+  reroll: 'regenerate',
+  retry: 'retryTurn',
 }
 
 function timeLabel(value: number): string {
@@ -62,10 +63,11 @@ function VersionRow({ version, disabled, onOpen }: {
   disabled: boolean
   onOpen: (sessionId: string) => void
 }): ReactNode {
+  const messages = getMessages()
   const depthStyle = { '--message-edit-depth': String(version.depth) } as CSSProperties
   const operation = version.operation === undefined
-    ? version.parentSessionId === undefined ? 'Original version' : 'External branch'
-    : OPERATION_LABEL[version.operation]
+    ? version.parentSessionId === undefined ? messages.timeline.originalVersion : messages.timeline.externalBranch
+    : messages.actions[OPERATION_LABEL[version.operation]]
   return (
     <li className={styles['versionItem']} style={depthStyle}>
       <button
@@ -80,7 +82,7 @@ function VersionRow({ version, disabled, onOpen }: {
         <span className={styles['versionMain']}>
           <span className={styles['versionTitle']}>
             {operation}
-            {version.targetTurn === undefined ? null : ` · Turn ${String(version.targetTurn)}`}
+            {version.targetTurn === undefined ? null : ` · ${messages.timeline.turn(version.targetTurn)}`}
           </span>
           <span className={styles['versionMeta']}>
             {timeLabel(version.createdAt)} · {version.sessionId.slice(0, 12)}
@@ -89,15 +91,15 @@ function VersionRow({ version, disabled, onOpen }: {
             ? null
             : (
               <span className={styles['versionDiff']}>
-                <span>Before: {version.before || '(empty)'}</span>
-                <span>After: {version.after || '(empty)'}</span>
+                <span>{messages.timeline.before(version.before || '')}</span>
+                <span>{messages.timeline.after(version.after || '')}</span>
               </span>
             )}
         </span>
         {version.current
-          ? <span className={styles['currentBadge']}>Current</span>
+          ? <span className={styles['currentBadge']}>{messages.timeline.current}</span>
           : version.onCurrentEffectPath
-            ? <span className={styles['pathBadge']}>On path</span>
+            ? <span className={styles['pathBadge']}>{messages.timeline.onPath}</span>
             : null}
       </button>
     </li>
@@ -123,11 +125,12 @@ function MessageCard({
   onTextChange: (text: string) => void
   onApplyEdit: (message: EditableMessageBlock, text: string, cascade: CascadePolicy) => void
 }): ReactNode {
+  const messages = getMessages()
   const active = editing?.message.key === message.key
   return (
     <article className={styles['messageCard']}>
       <div className={styles['messageHeader']}>
-        <span className={styles['kindBadge']} data-kind={message.kind}>{BLOCK_LABEL[message.kind]}</span>
+        <span className={styles['kindBadge']} data-kind={message.kind}>{messages.blockTitle[BLOCK_LABEL[message.kind]]}</span>
         <span className={styles['messageTime']}>{timeLabel(message.time)}</span>
         <button
           type="button"
@@ -135,7 +138,7 @@ function MessageCard({
           disabled={disabled}
           onClick={() => { active ? onCancelEdit() : onBeginEdit(message) }}
         >
-          {active ? 'Cancel' : 'Edit'}
+          {active ? messages.actions.cancel : messages.actions.edit}
         </button>
       </div>
       {active && editing !== null
@@ -149,19 +152,19 @@ function MessageCard({
               onChange={(event) => { onTextChange(event.currentTarget.value) }}
             />
             <div className={styles['editorActions']}>
-              <span className={styles['editorHint']}>A new branch starts before this turn; the original version remains unchanged.</span>
+              <span className={styles['editorHint']}>{messages.timeline.editorHint}</span>
               <button
                 type="button"
                 className={styles['primaryButton']}
                 disabled={disabled}
                 onClick={() => { onApplyEdit(message, editing.text, cascade) }}
               >
-                Apply and regenerate
+                {messages.actions.applyAndRegenerate}
               </button>
             </div>
           </div>
         )
-        : <pre className={styles['messageText']}>{message.text || '(empty content)'}</pre>}
+        : <pre className={styles['messageText']}>{message.text || messages.timeline.emptyContent}</pre>}
     </article>
   )
 }
@@ -177,6 +180,7 @@ export function MessageEditTimelineView({
   openVersion,
 }: MessageEditTimelineViewProps): ReactNode {
   const state = useMessageEdit(value => value)
+  const messages = getMessages()
   const [cascade, setCascade] = useState<CascadePolicy>('truncate')
   const [editing, setEditing] = useState<EditingState | null>(null)
 
@@ -201,13 +205,13 @@ export function MessageEditTimelineView({
   }, [timeline])
 
   if (timeline === null && (state.status === 'idle' || state.status === 'loading')) {
-    return <div className={styles['status']}>Loading message timeline…</div>
+    return <div className={styles['status']}>{messages.timeline.loading}</div>
   }
   if (timeline === null && state.status === 'error') {
     return (
       <div className={styles['status']}>
         <p className={styles['error']}>{state.error}</p>
-        <button type="button" className={styles['secondaryButton']} onClick={load}>Reload</button>
+        <button type="button" className={styles['secondaryButton']} onClick={load}>{messages.actions.reload}</button>
       </div>
     )
   }
@@ -222,20 +226,20 @@ export function MessageEditTimelineView({
     <div className={styles['root']}>
       <header className={styles['pageHeader']}>
         <div>
-          <h1 className={styles['title']}>Message editing and regeneration</h1>
-          <p className={styles['intro']}>Each change is recorded with its restore version; the turn and its complete tool chain are recalculated as one unit.</p>
+          <h1 className={styles['title']}>{messages.timeline.title}</h1>
+          <p className={styles['intro']}>{messages.timeline.intro}</p>
         </div>
         <div className={styles['headerActions']}>
           <label className={styles['cascadeField']}>
-            <span>Continuation policy</span>
+            <span>{messages.timeline.continuationPolicy}</span>
             <select
               className={styles['select']}
               value={cascade}
               disabled={busy}
               onChange={(event) => { setCascade(event.currentTarget.value as CascadePolicy) }}
             >
-              <option value="truncate">Truncate following turns (default)</option>
-              <option value="preserve">Preserve input and regenerate following turns</option>
+              <option value="truncate">{messages.timeline.truncate}</option>
+              <option value="preserve">{messages.timeline.preserve}</option>
             </select>
           </label>
           <button
@@ -244,22 +248,22 @@ export function MessageEditTimelineView({
             disabled={busy}
             onClick={() => { void reroll() }}
           >
-            {state.pending === 'reroll' ? 'Regenerating…' : 'Regenerate last reply'}
+            {state.pending === 'reroll' ? messages.actions.regenerating : messages.timeline.regenerateLastReply}
           </button>
         </div>
       </header>
 
       {state.error === null ? null : <p className={styles['error']}>{state.error}</p>}
-      {state.status === 'loading' ? <p className={styles['notice']}>Refreshing timeline…</p> : null}
+      {state.status === 'loading' ? <p className={styles['notice']}>{messages.timeline.refreshing}</p> : null}
 
       <div className={styles['columns']}>
-        <aside className={styles['versionsPanel']} aria-label="Version timeline">
+        <aside className={styles['versionsPanel']} aria-label={messages.timeline.versionTimeline}>
           <div className={styles['sectionHeading']}>
-            <h2 className={styles['subtitle']}>Version timeline</h2>
+            <h2 className={styles['subtitle']}>{messages.timeline.versionTimeline}</h2>
             <span className={styles['count']}>{String(timeline.versions.length)}</span>
           </div>
           <div className={styles['effectControls']}>
-            <span className={styles['effectDepth']}>Current effect chain: {String(timeline.undoStack.length)} levels</span>
+            <span className={styles['effectDepth']}>{messages.timeline.currentEffectChain(timeline.undoStack.length)}</span>
             <div className={styles['effectButtons']}>
               <button
                 type="button"
@@ -270,7 +274,7 @@ export function MessageEditTimelineView({
                   if (target !== undefined) void openVersion(target)
                 }}
               >
-                Undo current effect
+                {messages.actions.undoCurrentEffect}
               </button>
               <button
                 type="button"
@@ -282,8 +286,8 @@ export function MessageEditTimelineView({
                 }}
               >
                 {timeline.redoSessionIds.length > 1
-                  ? `Redo latest branch (${String(timeline.redoSessionIds.length)})`
-                  : 'Redo next effect'}
+                  ? messages.actions.redoLatestEffect(timeline.redoSessionIds.length)
+                  : messages.actions.redoNextEffect}
               </button>
             </div>
           </div>
@@ -301,19 +305,19 @@ export function MessageEditTimelineView({
 
         <main className={styles['turnsPanel']}>
           <div className={styles['sectionHeading']}>
-            <h2 className={styles['subtitle']}>Settled messages</h2>
+            <h2 className={styles['subtitle']}>{messages.timeline.settledMessages}</h2>
             <span className={styles['count']}>{String(timeline.messages.length)}</span>
           </div>
           {sections.length === 0
-            ? <p className={styles['empty']}>The current session has no editable settled turns yet.</p>
+            ? <p className={styles['empty']}>{messages.timeline.empty}</p>
             : (
               <ol className={styles['turnList']}>
                 {sections.map(section => (
                   <li key={section.retry.turn} className={styles['turnSection']}>
                     <div className={styles['turnHeader']}>
                       <div>
-                        <h3 className={styles['turnTitle']}>Turn {String(section.retry.turn)}</h3>
-                        <p className={styles['turnPreview']}>{section.retry.preview || '(empty user input)'}</p>
+                        <h3 className={styles['turnTitle']}>{messages.timeline.turn(section.retry.turn)}</h3>
+                        <p className={styles['turnPreview']}>{section.retry.preview || messages.timeline.emptyUserInput}</p>
                       </div>
                       <button
                         type="button"
@@ -321,7 +325,7 @@ export function MessageEditTimelineView({
                         disabled={busy}
                         onClick={() => { void retry(section.retry.turn, cascade) }}
                       >
-                        {state.pending === 'retry' ? 'Retrying…' : 'Retry this turn'}
+                        {state.pending === 'retry' ? messages.actions.retrying : messages.actions.retryTurn}
                       </button>
                     </div>
                     <div className={styles['messageList']}>

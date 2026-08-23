@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react'
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { MessageEditFace } from './controller.ts'
 import { InlineMessageEdit } from './InlineMessageEdit.tsx'
+import { getMessages } from './messages.ts'
 import styles from './MessageEditHeader.module.css'
 
 type MessageEditHeaderProps = PropsRuntime<'conversation.session.header.actions'> & InjectFace<MessageEditFace>
@@ -17,6 +18,7 @@ export function MessageEditHeader({
   retry,
 }: MessageEditHeaderProps): ReactNode {
   const state = useMessageEdit(value => value)
+  const messages = getMessages()
 
   useEffect(() => {
     const release = acquire()
@@ -42,23 +44,23 @@ export function MessageEditHeader({
         <button
           type="button"
           className={styles['iconButton']}
-          aria-label="Undo current version effect"
-          title="Undo current effect, keeping earlier effects"
+          aria-label={messages.header.undoLabel}
+          title={messages.header.undoTitle}
           disabled={undoSessionId === undefined || busy}
           onClick={() => { if (undoSessionId !== undefined) void openVersion(undoSessionId) }}
         >
           ←
         </button>
         <span className={styles['counter']}>
-          {versions.length === 0 ? 'Effects —' : `Effects ${String(effectDepth)} levels · ${String(versions.length)} versions`}
+          {versions.length === 0 ? messages.header.counterEmpty : messages.header.counter(effectDepth, versions.length)}
         </span>
         <button
           type="button"
           className={styles['iconButton']}
-          aria-label="Redo next version effect"
+          aria-label={messages.header.redoLabel}
           title={timeline !== null && timeline.redoSessionIds.length > 1
-            ? `Redo latest effect (plus ${String(timeline.redoSessionIds.length - 1)} other branches)`
-            : 'Redo next effect'}
+            ? messages.header.redoTitle(timeline.redoSessionIds.length - 1)
+            : messages.actions.redoNextEffect}
           disabled={redoSessionId === undefined || busy}
           onClick={() => { if (redoSessionId !== undefined) void openVersion(redoSessionId) }}
         >
@@ -70,7 +72,7 @@ export function MessageEditHeader({
           disabled={busy || state.timeline === null}
           onClick={() => { void reroll() }}
         >
-          {state.pending === 'reroll' ? 'Regenerating…' : 'Regenerate'}
+          {state.pending === 'reroll' ? messages.actions.regenerating : messages.actions.regenerate}
         </button>
       </div>
     </>
